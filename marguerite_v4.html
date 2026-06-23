@@ -1,0 +1,163 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<title>Marguerite</title>
+<style>
+  :root{
+    --bg:#0f1115; --card:#1a1d24; --card2:#232733;
+    --text:#f2f4f8; --muted:#9aa3b2; --line:#2c313d;
+  }
+  *{box-sizing:border-box;-webkit-tap-highlight-color:transparent;}
+  html,body{margin:0;padding:0;background:var(--bg);color:var(--text);
+    font-family:-apple-system,system-ui,"SF Pro Text",Helvetica,Arial,sans-serif;}
+  .wrap{max-width:520px;margin:0 auto;padding:14px 14px 40px;}
+  h1{font-size:20px;margin:2px 0 2px;font-weight:700;letter-spacing:-.3px;}
+  .sub{color:var(--muted);font-size:12px;margin-bottom:12px;}
+
+  .tabs{display:flex;gap:8px;margin-bottom:8px;}
+  .tabs.sub{margin-bottom:14px;}
+  .tab{flex:1;text-align:center;padding:11px 8px;border-radius:12px;background:var(--card);
+    border:1px solid var(--line);font-weight:600;color:var(--muted);cursor:pointer;}
+  /* main (Weekday/Weekend) tabs a touch larger than stop sub-tabs */
+  .tabs.main .tab{font-size:14px;}
+  .tabs.sub .tab{font-size:13px;}
+  .tab.active{background:#c9ced8;color:#222730;border-color:#c9ced8;}
+
+  .secttl{font-size:11px;text-transform:uppercase;letter-spacing:1px;color:var(--muted);
+    margin:4px 4px 8px;}
+  .grid{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;}
+  .pill{background:var(--card);border:1px solid var(--line);border-radius:10px;
+    padding:11px 4px;text-align:center;font-size:15px;font-weight:600;font-variant-numeric:tabular-nums;}
+  .pill.past{opacity:.32;}
+  /* next three available, pastel greens, darkest = soonest */
+  .pill.n1{background:#7ec79b;color:#0e2a1a;border-color:#7ec79b;font-weight:800;}
+  .pill.n2{background:#a9dcc0;color:#143524;border-color:#a9dcc0;font-weight:700;}
+  .pill.n3{background:#d2eddd;color:#1c3a2a;border-color:#d2eddd;font-weight:700;}
+
+  .foot{color:var(--muted);font-size:11px;margin-top:20px;text-align:center;line-height:1.5;}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>Marguerite Shuttle</h1>
+  <div class="sub" id="clock"></div>
+
+  <div class="tabs main">
+    <div class="tab" id="mWeekday" onclick="setMain('weekday')">Weekday</div>
+    <div class="tab" id="mWeekend" onclick="setMain('weekend')">Weekend</div>
+  </div>
+  <div class="tabs sub">
+    <div class="tab active" id="tab25" onclick="setStop('l25')">#25</div>
+    <div class="tab" id="tab82" onclick="setStop('l82')">#82</div>
+  </div>
+
+  <div id="content"></div>
+
+  <div class="foot" id="foot"></div>
+</div>
+
+<script>
+// All times stored as minutes after midnight.
+
+// ---- WEEKDAY ----
+// #82 = #73 white-row trips + 3 min
+const L82_WD = [
+  390,409,435,453,480,498,525,543,570,590,         // 6:30 .. 9:50
+  612,634,649,664,679,694,709,                       // 10:12 .. 11:49
+  724,739,754,769,784,799,814,829,844,859,874,890,   // 12:04 .. 2:50
+  910,930,950,970,990,1010,1030,1050,1070,1090,      // 3:10 .. 6:10
+  1110,1130,1150,1170,1190,1210,1230                 // 6:30 .. 8:30
+];
+// #25 = #22 white-row trips + 1 min
+const L25_WD = [
+  391,410,436,454,481,499,526,544,571,591,           // 6:31 .. 9:51
+  613,635,650,665,680,695,710,                         // 10:13 .. 11:50
+  725,740,755,770,785,800,815,830,845,860,875,891,    // 12:05 .. 2:51
+  911,931,951,971,991,1011,1031,1051,1071,1091,        // 3:11 .. 6:11
+  1111,1131,1151,1171,1191,1211,1231                   // 6:31 .. 8:31
+];
+
+// ---- WEEKEND ----
+// #82 = #73 + 3 min  (hourly)
+const L82_WE = [
+  550,610,670,730,790,850,910,970,1030,1090           // 9:10 AM .. 6:10 PM
+];
+// #25 = #22 + 1 min  (hourly)
+const L25_WE = [
+  621,681,741,801,861,921,981,1041,1101,1161          // 10:21 AM .. 7:21 PM
+];
+
+const SCHED = {
+  weekday: { l25: L25_WD, l82: L82_WD },
+  weekend: { l25: L25_WE, l82: L82_WE }
+};
+
+function isWeekday(){ const g=new Date().getDay(); return g>=1 && g<=5; }  // 0=Sun,6=Sat
+function nowMin(){ const d=new Date(); return d.getHours()*60+d.getMinutes(); }
+
+let mainSel = isWeekday() ? 'weekday' : 'weekend';   // auto-pick today's schedule
+let stopSel = 'l25';
+
+function fmt(m){
+  let h = Math.floor(m/60), mm = m%60;
+  const ap = h>=12 ? 'PM':'AM';
+  let hh = h%12; if(hh===0) hh=12;
+  return hh+':'+String(mm).padStart(2,'0')+'\u00A0'+ap;
+}
+
+function updTabs(){
+  document.getElementById('mWeekday').classList.toggle('active', mainSel==='weekday');
+  document.getElementById('mWeekend').classList.toggle('active', mainSel==='weekend');
+  document.getElementById('tab25').classList.toggle('active', stopSel==='l25');
+  document.getElementById('tab82').classList.toggle('active', stopSel==='l82');
+}
+function setMain(m){ mainSel=m; updTabs(); render(); }
+function setStop(s){ stopSel=s; updTabs(); render(); }
+
+function render(){
+  const data = SCHED[mainSel][stopSel];
+  const now=nowMin();
+  const todayType = isWeekday() ? 'weekday' : 'weekend';
+  const live = (mainSel===todayType);                 // highlight only when viewing today's schedule
+  const nextIdx = live ? data.findIndex(t=>t>=now) : -1;
+
+  let pills='';
+  data.forEach((t,i)=>{
+    let cls='pill';
+    if(nextIdx!==-1 && i===nextIdx)        cls='pill n1';   // soonest
+    else if(nextIdx!==-1 && i===nextIdx+1) cls='pill n2';
+    else if(nextIdx!==-1 && i===nextIdx+2) cls='pill n3';
+    else if(live && t<now)                 cls='pill past';
+    pills+=`<div class="${cls}">${fmt(t)}</div>`;
+  });
+
+  const label = mainSel==='weekend' ? 'Weekend' : 'Weekday';
+  const hdr = live ? `All departures · ${data.length}/day`
+                   : `${label} schedule · not today`;
+  document.getElementById('content').innerHTML =
+    `<div class="secttl">${hdr}</div><div class="grid">${pills}</div>`;
+
+  const note = stopSel==='l82'
+    ? '#82 = #73 (Quarry Ext. @ Medical Center) + 3&nbsp;min.'
+    : '#25 = #22 (Campus Dr. @ Wilbur Field) + 1&nbsp;min.';
+  document.getElementById('foot').innerHTML = note +
+    `<br>${label} service · no university holidays. Verify against the official app.`;
+}
+
+function tick(){
+  const d=new Date();
+  let h=d.getHours(), m=d.getMinutes();
+  const ap=h>=12?'PM':'AM'; let hh=h%12; if(hh===0)hh=12;
+  const dow=['Sun','Mon','Tue','Wed','Thu','Fri','Sat'][d.getDay()];
+  document.getElementById('clock').textContent=
+    dow+' '+hh+':'+String(m).padStart(2,'0')+' '+ap;
+  render();
+}
+updTabs();
+tick();
+setInterval(tick,30000);
+</script>
+</body>
+</html>
